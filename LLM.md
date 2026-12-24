@@ -202,6 +202,21 @@ $result = $img->removeBackground($imageData, array(
 
 ---
 
+### Face templates
+
+```php
+AI_Face::enabled();                  // config AI/face/enrol, false by default
+AI_Face::enrol($userId, $imagePath); // asks Node; the answer comes to AI/webhook/face/template
+AI_Face::template($userId);          // 128 numbers, or null
+AI_Face::save($userId, $descriptor); // false unless it is 128 finite numbers, none more than 2 from zero
+AI_Face::distance($a, $b);           // Euclidean; INF if either is not a template
+AI_Face::forget($userId);
+```
+
+- Kept in the stream `AI/face/template` that the person publishes; readLevel 0, so nobody else can read it. Do not copy it to a stream anyone else can read.
+- Node: `AI_Image.faceTemplate(path, cb)` needs `face-api.js` and `canvas` installed in the AI plugin, and finds the networks in `Streams/web/js/face-api/weights` (or config `AI/face/weights`). `cb(err, {faces, descriptor})`: the descriptor is null unless there is exactly one face.
+- The webhook reads the signature under the key `Q.sig`, which is what `Q_Utils::sign()` writes. (The Xai transcription webhook looks under `Q` then `sig`, and so does not match it.)
+
 ## 6. Realtime Voice Sessions
 
 ```php

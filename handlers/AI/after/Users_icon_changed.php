@@ -5,6 +5,10 @@
  *
  * Enable with:  "AI": { "image": { "autoFaceIcon": true } }
  *
+ * Before that, and independently of it, a person's face is enrolled when "AI": { "face": { "enrol": true } }: the numbers
+ * that describe the face in the picture as uploaded are asked of Node (see AI_Face) and kept in a stream only the person
+ * can read, for other plugins to compare with a camera on the person's own device.
+ *
  * The cutout is saved once per icon timestamp directory. If cutout.png already
  * exists the work is skipped, so re-fires and retries are safe.
  *
@@ -12,7 +16,8 @@
  */
 function AI_after_Users_icon_changed($params)
 {
-	if (!Q_Config::get('AI', 'image', 'autoFaceIcon', false)) {
+	$enrol = AI_Face::enabled();
+	if (!$enrol and !Q_Config::get('AI', 'image', 'autoFaceIcon', false)) {
 		return;
 	}
 
@@ -26,6 +31,15 @@ function AI_after_Users_icon_changed($params)
 	// Resolve the icon directory on disk.
 	$iconDir = Q::realPath("$path/$subpath");
 	if (!$iconDir or !is_dir($iconDir)) {
+		return;
+	}
+
+	// The face is enrolled from the picture as it was uploaded, before the cutout step below changes anything.
+	// Node answers later, at AI/webhook/face/template.
+	if ($enrol and $icon = AI_Face::largestIcon($iconDir)) {
+		AI_Face::enrol($user->id, $icon);
+	}
+	if (!Q_Config::get('AI', 'image', 'autoFaceIcon', false)) {
 		return;
 	}
 

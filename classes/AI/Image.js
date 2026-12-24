@@ -337,6 +337,58 @@ AI_Image.estimateFaces = function (imagePath, callback) {
 	}
 };
 
+// ── faceTemplate ──────────────────────────────────────────────────────────────
+
+/**
+ * The numbers that describe the face in a picture: 128 of them, which are close for two pictures of the same person and far
+ * for two people. Uses face-api.js with canvas, the same pair as estimateFaces, and the networks in
+ * Streams/web/js/face-api/weights. A picture of no face or of several has no template, because it does not say who the
+ * person is.
+ *
+ * @static
+ * @method faceTemplate
+ * @param {string} imagePath File path to the image
+ * @param {function} callback Called with (err, result) where result is {faces: n, descriptor: [128 numbers] or null}
+ */
+AI_Image.faceTemplate = function (imagePath, callback) {
+	if (!fs.existsSync(imagePath)) {
+		return Q.handle(callback, null, [new Error('file not found: ' + imagePath), {faces: 0, descriptor: null}]);
+	}
+	var faceAPI = null, canvas = null;
+	try {
+		faceAPI = require('face-api.js');
+		canvas = require('canvas');
+	} catch (e) {
+		console.error('AI.Image.faceTemplate: needs face-api.js and canvas. Install them in the AI plugin to enrol faces.');
+		return Q.handle(callback, null, [e, {faces: 0, descriptor: null}]);
+	}
+	var path = require('path');
+	var weights = Q.Config.get(['AI', 'face', 'weights'], null)
+		|| path.join(Q.PLUGINS_DIR, 'Streams', 'web', 'js', 'face-api', 'weights');
+	faceAPI.env.monkeyPatch({Canvas: canvas.Canvas, Image: canvas.Image, ImageData: canvas.ImageData});
+	Promise.all([
+		faceAPI.nets.ssdMobilenetv1.loadFromDisk(weights),
+		faceAPI.nets.faceLandmark68Net.loadFromDisk(weights),
+		faceAPI.nets.faceRecognitionNet.loadFromDisk(weights)
+	]).then(function () {
+		return canvas.loadImage(imagePath);
+	}).then(function (image) {
+		return faceAPI.detectAllFaces(image, new faceAPI.SsdMobilenetv1Options({minConfidence: 0.5}))
+			.withFaceLandmarks().withFaceDescriptors();
+	}).then(function (found) {
+		var one = found.length === 1;
+		Q.handle(callback, null, [null, {
+			faces: found.length,
+			descriptor: one ? Array.prototype.map.call(found[0].descriptor, function (x) {
+				return Math.round(x * 10000) / 10000;
+			}) : null
+		}]);
+	}).catch(function (err) {
+		console.error('AI.Image.faceTemplate (face-api.js):', err);
+		Q.handle(callback, null, [err, {faces: 0, descriptor: null}]);
+	});
+};
+
 // ── Auto-register all adapter files ───────────────────────────────────────────
 // Each adapter self-attaches to AI_Image (e.g. AI_Image.Openai = function() {})
 // when required. Loading them here means AI_Image.create('openai') works

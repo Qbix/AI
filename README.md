@@ -42,6 +42,12 @@ The built-in observation set (`config/observations.json`) covers image analysis:
 
 `AI_Image` defines `generate($prompt, $options)` and `removeBackground($image, $options)`. Adapters: OpenAI (DALL-E 3), AWS (Bedrock Stable Diffusion), Google (Vertex AI with transparent background support), Hotpotai, Ideogram, Removebg. The factory and routing follow the same `create()`/`route()` pattern as LLM.
 
+### Face templates
+
+`AI_Face` keeps the face template of a person's profile picture: 128 numbers that are close for two pictures of the same person and far for two people. It is off unless the config `AI/face/enrol` is true. When a picture is uploaded, `AI_after_Users_icon_changed` asks Node for the template of the largest saved size, before the cutout step of `AI/image/autoFaceIcon` changes anything. Node computes it with face-api.js and canvas (`AI_Image.faceTemplate()`, the method `AI/Face/template` registered in `AI.listen`) and posts it to `AI/webhook/face/template`, which checks the signed echo and saves it. A picture with no face, or with several, has no template, and saving one of those removes the template that was there.
+
+The template is kept in the stream `AI/face/template`, published by the person, with no access for anybody else. `AI_Face::forget()` and the endpoint `AI/face` (POST `action=forget`) delete it. Other plugins read it on the person's own device and compare it there, so the server never sees a camera: the Calendars plugin uses it to tell whether the person in an online event is the one who signed up. The threshold is `AI/face/threshold` (0.6).
+
 ### Realtime Voice
 
 `AI_Voice` brokers realtime voice sessions. The server issues ephemeral tokens scoped to a session configuration (voice, instructions, VAD, tools), and the browser connects directly to the provider — the server never proxies audio. `createSession($params)` returns `{token, wsUrl, protocol, model, expiresAt, mode}`. The `protocol` field drives client-side dispatch to the correct `AI.Voice.<Protocol>` class.

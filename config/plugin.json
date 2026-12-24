@@ -50,6 +50,20 @@
 
 	},
 	"Streams": {
+		"types": {
+			"AI/face/template": {
+				"emoji": "🪪",
+				"create": false,
+				"edit": false,
+				"close": false,
+				"defaults": {
+					"title": "Face template",
+					"readLevel": 0,
+					"writeLevel": 0,
+					"adminLevel": 0
+				}
+			}
+		},
 		"commands": {
 			"AI": {
 				"image/generate": {
@@ -86,6 +100,10 @@
 				"google": {"background": "transparent"}
 			},
 			"autoFaceIcon": false
+		},
+		"face": { /* the face template of a person's profile picture, for the plugins that compare it on the person's own device. See AI_Face */
+			"enrol": false, /* computed when a picture is uploaded only if this is true; the template is kept in a stream only the person can read */
+			"threshold": 0.6 /* the distance under which two templates are the same person */
 		},
 		"llm": {
 			"default": "anthropic-direct",

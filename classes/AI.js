@@ -333,6 +333,15 @@ AI.listen = function () {
         });
     });
 
+    // AI/Face/template: the face template of a picture, which Node computes and sends to AI/webhook/face/template. See AI_Face.
+    var methodServer = Q.listen();
+    methodServer.addMethod('AI/Face/template', function (parsed, req, res, ctx) {
+        require('./AI/Image').faceTemplate(parsed.imagePath, function (err, result) {
+            ctx.done(Q.extend({error: err ? String(err.message || err) : null}, result));
+        });
+        res.send({ok: true});
+    });
+
     return AI.listen.result = { socket: true };
 };
 
