@@ -10,99 +10,47 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 	const JPEG_QUALITY = 85;
 
 	/**
-	 * Generates an image from a text prompt using the OpenAI Images API.
-	 * Supports text-only generation or image-based edits/variations.
-	 *
-	 * @method generate
-	 * @param {string} $prompt Description of the image to generate.
-	 * @param {array} [$options=array()] Optional parameters:
-	 *
-	 * @param {string} [$options.model="gpt-image-1.5"] The model to use for generation.
-	 *   Common values: "dall-e-3" (highest quality), "dall-e-2", "gpt-image-1.5" (default).
-	 *
-	 * @param {string} [$options.format="png"] Output image format.
-	 *   Allowed: "png", "jpg", "jpeg", "webp". Defaults to "png".
-	 *
-	 * @param {string} [$options.size="1024x1024"] Desired image dimensions as "WIDTHxHEIGHT".
-	 *   Can also be set via separate $options.width and $options.height (takes precedence over size).
-	 *   Example: "1024x1024", "512x768", "1536x1536".
-	 *
-	 * @param {integer} [$options.width=1024] Image width in pixels (overrides size parameter).
-	 *   Minimum: 64, recommended multiples of 64.
-	 *
-	 * @param {integer} [$options.height=1024] Image height in pixels (overrides size parameter).
-	 *   Minimum: 64, recommended multiples of 64.
-	 *
-	 * @param {string} [$options.quality="auto"] Quality level (for DALL-E 3).
-	 *   Allowed: "standard", "hd" (mapped to "auto"/"high" for API). Default: "auto".
-	 *
-	 * @param {array} [$options.images=array()] One or more existing images to use as reference or base.
-	 *   When provided, triggers image-edit mode (mask-aware editing).
-	 *   Each element should be binary image data or a path to an image file.
-	 *   Supported formats: PNG (with optional alpha), JPEG, GIF, WebP.
-	 *   Internally converted to PNG (if alpha) or JPEG (if opaque) for upload.
-	 *   Example: array(file_get_contents('photo.jpg'), $binaryPngData)
-	 *
-	 * @param {callable} [$options.callback] Optional callback function to handle async responses.
-	 *   Signature: function($result) where $result is ['data' => binary, 'format' => string] or ['error' => mixed].
-	 *   Useful for batch mode or long-running requests.
-	 *
-	 * @param {integer} [$options.timeout=60] Request timeout in seconds. Default: 60.
-	 *
-	 * @return {array} Result array:
-	 *   - Success: ['data' => binary image data, 'format' => string (e.g., 'png')]
-	 *   - Error: ['error' => mixed (error message or decoded JSON response)]
-	 *
-	 * @example
-	 *   // Text-to-image generation
-	 *   $ai = new AI_Image_Openai();
-	 *   $result = $ai->generate('A serene mountain landscape at sunset', [
-	 *       'model' => 'dall-e-3',
-	 *       'size' => '1024x1024',
-	 *       'quality' => 'hd'
-	 *   ]);
-	 *   if (!empty($result['data'])) {
-	 *       file_put_contents('output.png', $result['data']);
-	 *   }
-	 *
-	 * @example
-	 *   // Image-based editing using existing image as reference
-	 *   $baseImage = file_get_contents('original.jpg');
-	 *   $result = $ai->generate('Change the sky to deep purple', [
-	 *       'images' => [$baseImage],
-	 *       'format' => 'png',
-	 *       'model' => 'dall-e-2'
-	 *   ]);
-	 *
-	 * @example
-	 *   // Batch mode with callback
-	 *   $result = $ai->generate('Stylized portrait', [
-	 *       'callback' => function($res) {
-	 *           if (empty($res['error'])) {
-	 *               file_put_contents('async_output.png', $res['data']);
-	 *           }
-	 *       }
-	 *   ]);
+	 * Per-call values win. Existing AI.images.openai overrides take precedence
+	 * over the defaults in AI.image.providers.openai for compatibility.
+	 */
+	private function imageOption($options, $key, $fallback)
+	{
+		if (isset($options[$key])) return $options[$key];
+		$legacy = Q_Config::get('AI', 'images', 'openai', $key, null);
+		if ($legacy !== null) return $legacy;
+		return Q_Config::get('AI', 'image', 'providers', 'openai', $key, $fallback);
+	}
+
+	/**
+	 * Generate an image, or edit the first input in $options['images'].
+	 * Options: model, quality, complexity (GPT Image 2.6), timeout in seconds,
+	 * size (takes priority over width/height), format (png, jpg, jpeg, webp),
+	 * and callback. Batch callers receive the completed result via callback.
 	 */
 	public function generate($prompt, $options = array())
 	{
 		$apiKey = Q_Config::expect('AI', 'openAI', 'key');
 
-		$defaultModel = Q_Config::get(
-			'AI',
-			'images',
-			'openai',
-			'model',
-			'gpt-image-1.5'
-		);
-
-		$model = Q::ifset($options, 'model', $defaultModel);
-		$format  = strtolower(Q::ifset($options, 'format', 'png'));
-		$timeout = Q::ifset($options, 'timeout', 60);
+		$model = $this->imageOption($options, 'model', 'gpt-image-2.6-sunburst');
+		$format = strtolower(Q::ifset($options, 'format', 'png'));
+		$timeout = (int) $this->imageOption($options, 'timeout', 300);
+		if ($timeout < 1) throw new InvalidArgumentException('Image timeout must be positive');
+		$quality = $this->imageOption($options, 'quality', 'auto');
+		$quality = Q::ifset(array('hd' => 'high', 'standard' => 'auto'), $quality, $quality);
+		$params = array('quality' => $quality);
+		if (strpos($model, 'gpt-image-2.6-') === 0) {
+			$complexity = $this->imageOption($options, 'complexity', null);
+			if ($complexity !== null && $complexity !== '') {
+				if (!in_array($complexity, array('low', 'medium', 'high'), true)) {
+					throw new InvalidArgumentException('Invalid OpenAI image complexity');
+				}
+				$params['complexity'] = $complexity;
+			}
+		}
 
 		$userCallback = Q::ifset($options, 'callback', null);
 
-		// --- Size normalization: prioritize width/height over size parameter ---
+		// --- Size normalization: explicit size takes priority ---
 		if (!empty($options['size']) && preg_match('/^(\d+)x(\d+)$/', $options['size'], $m)) {
 			$size = $options['size'];
 		} else {
@@ -132,7 +80,9 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 				$data = json_decode($response, true);
 
 				if (!is_array($data) || empty($data['data'][0]['b64_json'])) {
-					$result['error'] = $data;
+					$result['error'] = isset($data['error']) ? $data : (
+						is_array($data) ? 'OpenAI response missing b64_json' : 'Invalid JSON from OpenAI'
+					);
 				} else {
 					$pngBinary = base64_decode($data['data'][0]['b64_json'], true);
 					if ($pngBinary === false) {
@@ -160,18 +110,10 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 		// ===== TEXT-ONLY GENERATION =====
 		if (!$useImage) {
 
-			$qualityMap = array(
-				'standard' => 'auto',
-				'hd'       => 'high'
-			);
-			$q = Q::ifset($options, 'quality', 'auto');
-			$quality = Q::ifset($qualityMap, $q, $q);
-
-			$payload = array(
+			$payload = $params + array(
 				'model'   => $model,
 				'prompt'  => $prompt,
 				'size'    => $size,
-				'quality' => $quality,
 				'n'       => 1
 			);
 
@@ -201,7 +143,7 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 				return array('error' => 'Image encoding failed');
 			}
 
-			$postFields = array(
+			$postFields = $params + array(
 				'model'  => $model,
 				'prompt' => $prompt,
 				'image'  => new CURLFile($encoded['path'], $encoded['mime']),
