@@ -36,7 +36,8 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 		$timeout = (int) $this->imageOption($options, 'timeout', 300);
 		if ($timeout < 1) throw new InvalidArgumentException('Image timeout must be positive');
 		$quality = $this->imageOption($options, 'quality', 'auto');
-		$quality = Q::ifset(array('hd' => 'high', 'standard' => 'auto'), $quality, $quality);
+		$qualityMap = array('hd' => 'high', 'standard' => 'auto');
+		$quality = Q::ifset($qualityMap, $quality, $quality);
 		$params = array('quality' => $quality);
 		if (strpos($model, 'gpt-image-2.6-') === 0) {
 			$complexity = $this->imageOption($options, 'complexity', null);
