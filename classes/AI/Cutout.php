@@ -14,7 +14,8 @@
  *
  * With "cutoutAsIcon" the person gets a new icon folder: each size in Q/images/Users/icon/sizes made from the cutout,
  * plus cutout.png and original.png. Pass "cutout" or "original" as the basename of Users::iconUrl() to ask for either.
- * The previous folder is left as it was.
+ * The previous folder gets an empty cutout.applied file, so it is never applied again,
+ * even if the person is pointed back to it. Delete that file to allow it.
  *
  * Each one is a paid call to an image model, and takes a while, so both are off by default.
  *
@@ -23,6 +24,7 @@
 class AI_Cutout
 {
 	const FILENAME = 'cutout.png';
+	const APPLIED = 'cutout.applied';
 
 	/**
 	 * The directory of a person's icon, if they have a picture of their own
@@ -44,6 +46,7 @@ class AI_Cutout
 
 	/**
 	 * Make the cutout of a person's current icon, unless there is one already
+	 * or it was already applied as their icon
 	 * @method make
 	 * @static
 	 * @param {Users_User} $user
@@ -54,6 +57,9 @@ class AI_Cutout
 		$dir = self::iconDir($user);
 		if (!$dir or !($source = AI_Face::largestIcon($dir))) {
 			return 'skipped';
+		}
+		if (self::isApplied($dir)) {
+			return 'exists';
 		}
 		$file = $dir . DS . self::FILENAME;
 		if (file_exists($file)) {
@@ -106,6 +112,19 @@ class AI_Cutout
 	}
 
 	/**
+	 * Whether this folder was made from a cutout, or its cutout was already applied as an icon
+	 * @method isApplied
+	 * @static
+	 * @param {string} $dir An icon folder
+	 * @return {boolean}
+	 */
+	static function isApplied($dir)
+	{
+		return file_exists($dir . DS . 'original.png')
+			or file_exists($dir . DS . self::APPLIED);
+	}
+
+	/**
 	 * If "AI": {"image": {"cutoutAsIcon": true}}, point the person's icon at a new folder made from the cutout.
 	 * Does nothing if it was already done, or if the person changed their icon in the meantime.
 	 * @method useAsIcon
@@ -117,7 +136,7 @@ class AI_Cutout
 	static function useAsIcon($user, $dir)
 	{
 		if (!Q_Config::get('AI', 'image', 'cutoutAsIcon', false)
-		or file_exists($dir . DS . 'original.png')) { // this folder was made from a cutout
+		or self::isApplied($dir)) {
 			return false;
 		}
 		try {
@@ -159,6 +178,7 @@ class AI_Cutout
 			$current->icon = substr($current->icon, 0, strrpos($current->icon, '/') + 1) . $time;
 			$current->save(); // Streams updates the avatars
 			$user->icon = $current->icon;
+			touch($dir . DS . self::APPLIED);
 			return true;
 		} catch (Exception $e) {
 			Q::log("AI_Cutout: {$user->id}: " . $e->getMessage(), 'warnings');
