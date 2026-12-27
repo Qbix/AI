@@ -205,8 +205,8 @@ $result = $img->removeBackground($imageData, array(
 ### Face templates
 
 ```php
-AI_Face::enabled();                  // config AI/face/enrol, false by default
-AI_Face::enrol($userId, $imagePath); // asks Node; the answer comes to AI/webhook/face/template
+AI_Face::enabled();                  // config AI/face/enroll, false by default
+AI_Face::enroll($userId, $imagePath); // asks Node; the answer comes to AI/webhook/face/template
 AI_Face::template($userId);          // 128 numbers, or null
 AI_Face::save($userId, $descriptor); // false unless it is 128 finite numbers, none more than 2 from zero
 AI_Face::distance($a, $b);           // Euclidean; INF if either is not a template

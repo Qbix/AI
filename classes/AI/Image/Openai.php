@@ -39,6 +39,10 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 		$qualityMap = array('hd' => 'high', 'standard' => 'auto');
 		$quality = Q::ifset($qualityMap, $quality, $quality);
 		$params = array('quality' => $quality);
+		if (!empty($options['background'])) {
+			$params['background'] = $options['background'];
+		}
+		$baseUrl = rtrim(Q_Config::get('AI', 'openAI', 'baseUrl', 'https://api.openai.com'), '/');
 		if (strpos($model, 'gpt-image-2.6-') === 0) {
 			$complexity = $this->imageOption($options, 'complexity', null);
 			if ($complexity !== null && $complexity !== '') {
@@ -119,7 +123,7 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 			);
 
 			$response = Q_Utils::post(
-				'https://api.openai.com/v1/images/generations',
+				$baseUrl . '/v1/images/generations',
 				json_encode($payload),
 				null,
 				false,
@@ -153,7 +157,7 @@ class AI_Image_Openai extends AI_Image implements AI_Image_Interface
 			);
 
 			$response = Q_Utils::post(
-				'https://api.openai.com/v1/images/edits',
+				$baseUrl . '/v1/images/edits',
 				$postFields,
 				null,
 				null,

@@ -1,0 +1,149 @@
+<?php
+
+/**
+ * @module AI
+ */
+
+/**
+ * Makes cutout.png, a version of a person's picture with the background removed,
+ * next to the sizes of their icon. Config under "AI": {"image": {...}}
+ *
+ *  - "autoFaceIcon": true    make one whenever someone changes their icon
+ *  - "cutoutExisting": true  make them for existing icons when the plugin is upgraded to 0.2
+ *
+ * Each one is a paid call to an image model, and takes a while, so both are off by default.
+ *
+ * @class AI_Cutout
+ */
+class AI_Cutout
+{
+	const FILENAME = 'cutout.png';
+
+	/**
+	 * The directory of a person's icon, if they have a picture of their own
+	 * @method iconDir
+	 * @static
+	 * @param {Users_User} $user
+	 * @return {string|null} null for default icons, community logos and missing files
+	 */
+	static function iconDir($user)
+	{
+		if (!$user or Users::isCommunityId($user->id)
+		or !preg_match('#/Q/uploads/.*/(icon|invited)/[^/]+$#', (string)$user->icon)) {
+			return null;
+		}
+		$relative = substr($user->icon, strpos($user->icon, 'Q/uploads/'));
+		$dir = realpath(APP_WEB_DIR . DS . str_replace('/', DS, $relative));
+		return ($dir and is_dir($dir)) ? $dir : null;
+	}
+
+	/**
+	 * Make the cutout of a person's current icon, unless there is one already
+	 * @method make
+	 * @static
+	 * @param {Users_User} $user
+	 * @return {string} "made", "exists", "skipped" or "failed" (which is logged)
+	 */
+	static function make($user)
+	{
+		$dir = self::iconDir($user);
+		if (!$dir or !($source = AI_Face::largestIcon($dir))) {
+			return 'skipped';
+		}
+		$file = $dir . DS . self::FILENAME;
+		if (file_exists($file)) {
+			return 'exists';
+		}
+		// only one process at a time pays for the same picture
+		$lock = fopen($dir . DS . 'cutout.lock', 'c');
+		if (!$lock or !flock($lock, LOCK_EX | LOCK_NB)) {
+			return 'skipped';
+		}
+		$status = 'failed';
+		try {
+			$adapter = Q_Config::get('AI', 'image', 'adapter',
+				Q_Config::get('AI', 'image', 'default', 'openai'));
+			if (!($ai = AI_Image::create($adapter))) {
+				throw new Exception("no image adapter named $adapter");
+			}
+			$options = array(
+				'images' => array(file_get_contents($source)),
+				'format' => 'png',
+				'background' => 'transparent',
+				'size' => Q_Config::get('AI', 'image', 'faceSize', '1024x1024')
+			);
+			// otherwise the adapter uses its own configured model and timeout
+			foreach (array('model', 'timeout') as $key) {
+				if ($value = Q_Config::get('AI', 'image', $key, null)) {
+					$options[$key] = $value;
+				}
+			}
+			$result = $ai->generate(AI_Image::promptFace(), $options);
+			if (empty($result['data'])) {
+				throw new Exception(json_encode(Q::ifset($result, 'error', 'no image returned')));
+			}
+			// write under another name first, so a half-written file is never seen
+			if (!file_put_contents("$file.tmp", $result['data']) or !rename("$file.tmp", $file)) {
+				throw new Exception("could not write $file");
+			}
+			$status = 'made';
+		} catch (Exception $e) {
+			Q::log("AI_Cutout: {$user->id}: " . $e->getMessage(), 'warnings');
+		}
+		flock($lock, LOCK_UN);
+		fclose($lock);
+		@unlink($dir . DS . 'cutout.lock');
+		return $status;
+	}
+
+	/**
+	 * Make a person's cutout in a separate PHP process, so their upload doesn't wait for it.
+	 * Set "AI": {"image": {"php": "/path/to/php"}} if the command line PHP is somewhere unusual.
+	 * @method queue
+	 * @static
+	 * @param {string} $userId
+	 */
+	static function queue($userId)
+	{
+		$php = Q_Config::get('AI', 'image', 'php', PHP_BINDIR . DS . 'php');
+		$command = implode(' ', array_map('escapeshellarg', array(
+			$php, AI_PLUGIN_DIR . DS . 'scripts' . DS . 'AI' . DS . 'cutouts.php', APP_DIR, $userId
+		)));
+		exec("$command > /dev/null 2>&1 &");
+	}
+
+	/**
+	 * Make the missing cutouts for everyone who has a picture of their own.
+	 * Safe to stop and run again.
+	 * @method existing
+	 * @static
+	 * @param {integer} [$limit=0] Stop after this many model calls; 0 means no limit
+	 * @return {array} How many were "made", "exists", "skipped" and "failed"
+	 */
+	static function existing($limit = 0)
+	{
+		set_time_limit(0);
+		$counts = array('made' => 0, 'exists' => 0, 'skipped' => 0, 'failed' => 0);
+		$after = '';
+		while (true) {
+			$users = Users_User::select()
+				->where(array('id >' => $after))
+				->orderBy('id')->limit(100)
+				->fetchDbRows();
+			if (!$users) {
+				return $counts;
+			}
+			foreach ($users as $user) {
+				$after = $user->id;
+				$status = self::make($user);
+				++$counts[$status];
+				if ($status === 'made' or $status === 'failed') {
+					echo "  cutout $status: {$user->id}" . PHP_EOL;
+					if ($limit and $counts['made'] + $counts['failed'] >= $limit) {
+						return $counts;
+					}
+				}
+			}
+		}
+	}
+}

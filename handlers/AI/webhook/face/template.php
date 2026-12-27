@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Webhook handler: receives the face template of a picture from Node (see AI_Face::enrol). Node posts
+ * Webhook handler: receives the face template of a picture from Node (see AI_Face::enroll). Node posts
  * { Q.jobId, Q.echo, result } when AI/Face/template is done. The echo was signed by Q_Utils::sendToNode when the job was
  * sent, so what it carries (the person it was for) can be trusted if the signature checks.
  *

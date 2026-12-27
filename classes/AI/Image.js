@@ -359,7 +359,7 @@ AI_Image.faceTemplate = function (imagePath, callback) {
 		faceAPI = require('face-api.js');
 		canvas = require('canvas');
 	} catch (e) {
-		console.error('AI.Image.faceTemplate: needs face-api.js and canvas. Install them in the AI plugin to enrol faces.');
+		console.error('AI.Image.faceTemplate: needs face-api.js and canvas. Install them in the AI plugin to enroll faces.');
 		return Q.handle(callback, null, [e, {faces: 0, descriptor: null}]);
 	}
 	var path = require('path');

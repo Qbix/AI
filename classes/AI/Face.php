@@ -10,7 +10,7 @@
  * sees (see Calendars.Presence, which uses it to tell whether the person at an online event is the one who signed up).
  * The numbers are not a picture and a picture cannot be made from them, but they identify a person, so:
  *
- *  - nothing is made unless the config AI/face/enrol is true (it is not, by default);
+ *  - nothing is made unless the config AI/face/enroll is true (it is not, by default);
  *  - they are kept in a stream, AI/face/template, published by the person with no access for anybody else, so that the person
  *    can read it and the server can, and no other user;
  *  - forget() empties it, and a person whose picture has no face, or several, has none.
@@ -34,7 +34,7 @@ class AI_Face
 	 */
 	static function enabled()
 	{
-		return (bool)Q_Config::get('AI', 'face', 'enrol', false);
+		return (bool)Q_Config::get('AI', 'face', 'enroll', false);
 	}
 
 	/**
@@ -50,13 +50,13 @@ class AI_Face
 
 	/**
 	 * Ask Node for the template of the person's picture. The answer comes to AI/webhook/face/template, which saves it.
-	 * @method enrol
+	 * @method enroll
 	 * @static
 	 * @param {string} $userId
 	 * @param {string} $imagePath The picture, as it was uploaded
 	 * @return {boolean} Whether the request was sent
 	 */
-	static function enrol($userId, $imagePath)
+	static function enroll($userId, $imagePath)
 	{
 		if (!self::enabled() or !is_file($imagePath)) {
 			return false;

@@ -2,7 +2,7 @@
   "Q": {
 		"pluginInfo": {
 			"AI": {
-				"version": "0.1",
+				"version": "0.2",
 				"compatible": "0.1",
 				"requires": {
 					"Q": "1.0",
@@ -19,6 +19,7 @@
 			"Streams/image/save": ["AI/before/Streams_image_save"]
 		},
 		"handlersAfterEvent": {
+			"Users/icon/changed": ["AI/after/Users_icon_changed"]
 			/* "Streams/create/Streams/image": ["AI/after/Streams_create_Streams_image"] */
 		},
 		"routes@start": {
@@ -99,10 +100,11 @@
 				"aws": {"model": "stability.stable-diffusion-xl-v0"},
 				"google": {"background": "transparent"}
 			},
-			"autoFaceIcon": false
+			"autoFaceIcon": false, /* make cutout.png, with the background removed, when someone changes their icon */
+			"cutoutExisting": false /* also make them for existing icons, when upgrading to 0.2 */
 		},
 		"face": { /* the face template of a person's profile picture, for the plugins that compare it on the person's own device. See AI_Face */
-			"enrol": false, /* computed when a picture is uploaded only if this is true; the template is kept in a stream only the person can read */
+			"enroll": false, /* computed when a picture is uploaded only if this is true; the template is kept in a stream only the person can read */
 			"threshold": 0.6 /* the distance under which two templates are the same person */
 		},
 		"llm": {
