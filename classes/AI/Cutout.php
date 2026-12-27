@@ -187,7 +187,45 @@ class AI_Cutout
 	}
 
 	/**
-	 * Make a person's cutout in a separate PHP process, so their upload doesn't wait for it.
+	 * Ask Node to get the cutout from the image model, so nothing in PHP has to wait for it.
+	 * Node writes cutout.png and then calls AI/webhook/image/cutout, where it is applied.
+	 * @method send
+	 * @static
+	 * @param {Users_User} $user
+	 * @return {string|boolean} The job id, or false if Node couldn't be reached
+	 *  or there is nothing to ask for
+	 */
+	static function send($user)
+	{
+		$dir = self::iconDir($user);
+		if (!$dir or !($source = AI_Face::largestIcon($dir))
+		or self::isApplied($dir) or file_exists($dir . DS . self::FILENAME)) {
+			return false;
+		}
+		$data = array(
+			'Q/method' => 'AI/Image/cutout',
+			'adapter' => Q_Config::get('AI', 'image', 'adapter',
+				Q_Config::get('AI', 'image', 'default', 'openai')),
+			'prompt' => AI_Image::promptFace(),
+			'source' => $source,
+			'file' => $dir . DS . self::FILENAME,
+			'size' => Q_Config::get('AI', 'image', 'faceSize', '1024x1024')
+		);
+		foreach (array('model', 'timeout') as $key) {
+			if ($value = Q_Config::get('AI', 'image', $key, null)) {
+				$data[$key] = $value;
+			}
+		}
+		return Q_Utils::sendToNode($data, null, array(
+			'job' => true,
+			'webhook' => 'AI/webhook/image/cutout',
+			'echo' => array('userId' => $user->id, 'icon' => $user->icon)
+		));
+	}
+
+	/**
+	 * Have a person's cutout made without their upload waiting for it: by Node if it can be reached,
+	 * otherwise by a separate PHP process. Node has to have called AI.listen() to take the job.
 	 * Set "AI": {"image": {"php": "/path/to/php"}} if the command line PHP is somewhere unusual.
 	 * @method queue
 	 * @static
@@ -195,11 +233,39 @@ class AI_Cutout
 	 */
 	static function queue($userId)
 	{
+		$user = Users_User::fetch($userId);
+		if ($user and $jobId = self::send($user)) {
+			self::log("sent {$userId} to Node as $jobId");
+			return;
+		}
 		$php = Q_Config::get('AI', 'image', 'php', PHP_BINDIR . DS . 'php');
 		$command = implode(' ', array_map('escapeshellarg', array(
 			$php, AI_PLUGIN_DIR . DS . 'scripts' . DS . 'AI' . DS . 'cutouts.php', APP_DIR, $userId
 		)));
-		exec("$command > /dev/null 2>&1 &");
+		// keep what the other process says, since nobody is watching it
+		$log = self::log($command);
+		exec("$command >> " . escapeshellarg($log) . " 2>&1 &");
+	}
+
+	/**
+	 * Add a line to files/AI/cutouts.log
+	 * @method log
+	 * @static
+	 * @param {string} $line
+	 * @return {string} The file which can be written to
+	 */
+	static function log($line)
+	{
+		$dir = APP_FILES_DIR . DS . 'AI';
+		if (!is_dir($dir)) {
+			@mkdir($dir, 0775, true);
+		}
+		$log = $dir . DS . 'cutouts.log';
+		if (@file_put_contents($log, date('c') . " $line\n", FILE_APPEND) === false) {
+			Q::log("AI_Cutout: cannot write $log", 'warnings');
+			return '/dev/null';
+		}
+		return $log;
 	}
 
 	/**

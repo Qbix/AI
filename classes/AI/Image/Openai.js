@@ -85,9 +85,16 @@ AI_Image.Openai.prototype.generate = function (prompt, options) {
 	options   = options || {};
 	var apiKey = Q.Config.get(['AI', 'openAI', 'key'], null);
 	if (!apiKey) return Promise.reject(new Error('AI.Image.Openai: missing API key (AI/openAI/key)'));
-	var model   = options.model   || this.model;
+	var model   = options.model
+		|| Q.Config.get(['AI', 'images', 'openai', 'model'], null)
+		|| Q.Config.get(['AI', 'image', 'providers', 'openai', 'model'], this.model);
 	var format  = (options.format || 'png').toLowerCase();
-	var timeout = (options.timeout || 60) * 1000;
+	var configured = function (key) {
+		var legacy = Q.Config.get(['AI', 'images', 'openai', key], null);
+		return legacy !== null ? legacy : Q.Config.get(['AI', 'image', 'providers', 'openai', key], null);
+	};
+	var timeout = (options.timeout || configured('timeout') || 300) * 1000;
+	var baseUrl = String(Q.Config.get(['AI', 'openAI', 'baseUrl'], 'https://api.openai.com')).replace(/\/+$/, '');
 	var images  = options.images;
 	var useEdit = Array.isArray(images) && images.length;
 
@@ -96,7 +103,7 @@ AI_Image.Openai.prototype.generate = function (prompt, options) {
 		var size = options.size || ((options.width || 1024) + 'x' + (options.height || 1024));
 		var qualityMap = { standard: 'auto', hd: 'high' };
 		var quality = qualityMap[options.quality] || options.quality || 'auto';
-		return _post('https://api.openai.com/v1/images/generations', {
+		return _post(baseUrl + '/v1/images/generations', {
 			'Authorization': 'Bearer ' + apiKey,
 			'Content-Type': 'application/json'
 		}, JSON.stringify({ model: model, prompt: prompt, size: size, quality: quality, n: 1 }), timeout)
@@ -114,11 +121,17 @@ AI_Image.Openai.prototype.generate = function (prompt, options) {
 	var imgBuf  = _toBuf(images[0]);
 	if (!imgBuf) return Promise.reject(new Error('AI.Image.Openai: invalid image input'));
 	var imgMime = _isPng(imgBuf) ? 'image/png' : 'image/jpeg';
+	var fields  = { model: model, prompt: prompt, n: '1' };
+	if (options.size) fields.size = options.size;
+	if (options.background) fields.background = options.background;
+	fields.quality = options.quality || configured('quality') || 'auto';
+	var complexity = options.complexity || configured('complexity');
+	if (complexity && model.indexOf('gpt-image-2.6-') === 0) fields.complexity = complexity;
 	var mp      = _multipart(
-		{ model: model, prompt: prompt, n: '1' },
+		fields,
 		[{ name: 'image', filename: _isPng(imgBuf) ? 'image.png' : 'image.jpg', mime: imgMime, data: imgBuf }]
 	);
-	return _post('https://api.openai.com/v1/images/edits', {
+	return _post(baseUrl + '/v1/images/edits', {
 		'Authorization': 'Bearer ' + apiKey, 'Content-Type': mp.contentType
 	}, mp.body, timeout)
 	.then(function (res) {

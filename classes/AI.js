@@ -342,6 +342,45 @@ AI.listen = function () {
         res.send({ok: true});
     });
 
+    // AI/Image/cutout: ask the image model for a picture without its background, write it, and tell PHP at
+    // AI/webhook/image/cutout. See AI_Cutout::send
+    var cutouts = {};
+    methodServer.addMethod('AI/Image/cutout', function (parsed, req, res, ctx) {
+        res.send({ok: true});
+        var fs = require('fs'), file = parsed.file;
+        if (cutouts[file] || fs.existsSync(file)) {
+            return; // each one is a paid call, so only one for a picture
+        }
+        cutouts[file] = true;
+        var AI_Image = require('./AI/Image');
+        var options = {
+            images: [fs.readFileSync(parsed.source)],
+            format: 'png',
+            background: 'transparent',
+            size: parsed.size || '1024x1024'
+        };
+        if (parsed.model) options.model = parsed.model;
+        if (parsed.timeout) options.timeout = Number(parsed.timeout);
+        new Promise(function (resolve) {
+            var adapter = AI_Image.create(parsed.adapter || 'openai');
+            if (!adapter) throw new Error('no image adapter named ' + parsed.adapter);
+            resolve(adapter.generate(parsed.prompt, options));
+        }).then(function (result) {
+            if (!result || !result.data) {
+                throw new Error(JSON.stringify((result && result.error) || 'no image returned'));
+            }
+            // write under another name first, so a half-written file is never seen
+            fs.writeFileSync(file + '.tmp', result.data);
+            fs.renameSync(file + '.tmp', file);
+            ctx.done({error: ''});
+        }).catch(function (err) {
+            Q.log('AI/Image/cutout: ' + (err.message || err));
+            ctx.done({error: String(err.message || err)});
+        }).then(function () {
+            delete cutouts[file];
+        });
+    });
+
     return AI.listen.result = { socket: true };
 };
 

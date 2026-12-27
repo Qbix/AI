@@ -37,6 +37,11 @@ function AI_webhook_face_template($params)
 	if (!$userId) {
 		return '';
 	}
+	if ($error = Q::ifset($result, 'error', null)) {
+		// Node couldn't look at the picture, which says nothing about the face: keep what is there
+		Q::log("AI/webhook/face/template: $userId: $error", 'warnings');
+		return 'failed';
+	}
 	$descriptor = Q::ifset($result, 'descriptor', null);
 	if ($descriptor === null) {
 		// a picture with no face, or with several, says nothing about who the person is: the template that was there goes
