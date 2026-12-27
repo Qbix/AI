@@ -204,6 +204,9 @@ class AI_Cutout
 				return $counts;
 			}
 			foreach ($users as $user) {
+				if (Users::isCommunityId($user->id)) {
+					return;
+				}
 				$after = $user->id;
 				$status = self::make($user);
 				++$counts[$status];
