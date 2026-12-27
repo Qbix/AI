@@ -12,10 +12,9 @@
  *  - "cutoutExisting": true  make them for existing icons when the plugin is upgraded to 0.2
  *  - "cutoutAsIcon": true    show the cutout as the person's icon, everywhere icons appear
  *
- * With "cutoutAsIcon" the person gets a new icon folder: each size in Q/images/Users/icon/sizes made from the cutout,
- * plus cutout.png and original.png. Pass "cutout" or "original" as the basename of Users::iconUrl() to ask for either.
- * The previous folder gets an empty cutout.applied file, so it is never applied again,
- * even if the person is pointed back to it. Delete that file to allow it.
+ * With "cutoutAsIcon" the person's icon is pointed at a folder next to the old one, named with "-nobg" added,
+ * holding each size in Q/images/Users/icon/sizes made from the cutout, plus cutout.png. The old folder is left
+ * as it was. A "-nobg" folder is never made twice, so someone pointed back to their old folder stays there.
  *
  * Each one is a paid call to an image model, and takes a while, so both are off by default.
  *
@@ -24,7 +23,7 @@
 class AI_Cutout
 {
 	const FILENAME = 'cutout.png';
-	const APPLIED = 'cutout.applied';
+	const SUFFIX = '-nobg';
 
 	/**
 	 * The directory of a person's icon, if they have a picture of their own
@@ -120,12 +119,15 @@ class AI_Cutout
 	 */
 	static function isApplied($dir)
 	{
-		return file_exists($dir . DS . 'original.png')
-			or file_exists($dir . DS . self::APPLIED);
+		return substr($dir, -strlen(self::SUFFIX)) === self::SUFFIX
+			or is_dir($dir . self::SUFFIX)
+			// folders written by earlier versions of this class
+			or file_exists($dir . DS . 'original.png')
+			or file_exists($dir . DS . 'cutout.applied');
 	}
 
 	/**
-	 * If "AI": {"image": {"cutoutAsIcon": true}}, point the person's icon at a new folder made from the cutout.
+	 * If "AI": {"image": {"cutoutAsIcon": true}}, point the person's icon at a "-nobg" folder made from the cutout.
 	 * Does nothing if it was already done, or if the person changed their icon in the meantime.
 	 * @method useAsIcon
 	 * @static
@@ -148,12 +150,11 @@ class AI_Cutout
 			if (!$current or $current->icon !== $user->icon) {
 				return false;
 			}
-			$time = time();
-			while (file_exists($new = dirname($dir) . DS . $time)) {
-				++$time;
-			}
-			if (!mkdir($new, fileperms($dir) & 0777)) {
-				throw new Exception("could not create $new");
+			// built under another name first, so a half-made folder never counts as done
+			$new = $dir . self::SUFFIX;
+			$tmp = "$new.tmp";
+			if (!is_dir($tmp) and !mkdir($tmp, fileperms($dir) & 0777)) {
+				throw new Exception("could not create $tmp");
 			}
 			$width = imagesx($image);
 			$height = imagesy($image);
@@ -167,18 +168,17 @@ class AI_Cutout
 				imagealphablending($resized, false); // keep the background transparent
 				imagesavealpha($resized, true);
 				imagecopyresampled($resized, $image, 0, 0, 0, 0, $w, $h, $width, $height);
-				if (!imagepng($resized, $new . DS . $name)) {
+				if (!imagepng($resized, $tmp . DS . $name)) {
 					throw new Exception("could not write $name");
 				}
 			}
-			if (!copy($dir . DS . self::FILENAME, $new . DS . self::FILENAME)
-			or !copy(AI_Face::largestIcon($dir), $new . DS . 'original.png')) {
-				throw new Exception("could not copy into $new");
+			if (!copy($dir . DS . self::FILENAME, $tmp . DS . self::FILENAME)
+			or !rename($tmp, $new)) {
+				throw new Exception("could not write $new");
 			}
-			$current->icon = substr($current->icon, 0, strrpos($current->icon, '/') + 1) . $time;
-			$current->save(); // Streams updates the avatars
+			$current->icon .= self::SUFFIX;
+			$current->save(); // the Streams hook updates the avatars and Streams/user/icon
 			$user->icon = $current->icon;
-			touch($dir . DS . self::APPLIED);
 			return true;
 		} catch (Exception $e) {
 			Q::log("AI_Cutout: {$user->id}: " . $e->getMessage(), 'warnings');
