@@ -10,6 +10,11 @@
  *
  *  - "autoFaceIcon": true    make one whenever someone changes their icon
  *  - "cutoutExisting": true  make them for existing icons when the plugin is upgraded to 0.2
+ *  - "cutoutAsIcon": true    show the cutout as the person's icon, everywhere icons appear
+ *
+ * With "cutoutAsIcon" the person gets a new icon folder: each size in Q/images/Users/icon/sizes made from the cutout,
+ * plus cutout.png and original.png. Pass "cutout" or "original" as the basename of Users::iconUrl() to ask for either.
+ * The previous folder is left as it was.
  *
  * Each one is a paid call to an image model, and takes a while, so both are off by default.
  *
@@ -52,6 +57,7 @@ class AI_Cutout
 		}
 		$file = $dir . DS . self::FILENAME;
 		if (file_exists($file)) {
+			self::useAsIcon($user, $dir);
 			return 'exists';
 		}
 		// only one process at a time pays for the same picture
@@ -90,10 +96,74 @@ class AI_Cutout
 		} catch (Exception $e) {
 			Q::log("AI_Cutout: {$user->id}: " . $e->getMessage(), 'warnings');
 		}
+		if ($status === 'made') {
+			self::useAsIcon($user, $dir);
+		}
 		flock($lock, LOCK_UN);
 		fclose($lock);
 		@unlink($dir . DS . 'cutout.lock');
 		return $status;
+	}
+
+	/**
+	 * If "AI": {"image": {"cutoutAsIcon": true}}, point the person's icon at a new folder made from the cutout.
+	 * Does nothing if it was already done, or if the person changed their icon in the meantime.
+	 * @method useAsIcon
+	 * @static
+	 * @param {Users_User} $user
+	 * @param {string} $dir The icon folder which has cutout.png
+	 * @return {boolean} Whether the icon was changed
+	 */
+	static function useAsIcon($user, $dir)
+	{
+		if (!Q_Config::get('AI', 'image', 'cutoutAsIcon', false)
+		or file_exists($dir . DS . 'original.png')) { // this folder was made from a cutout
+			return false;
+		}
+		try {
+			if (!($image = @imagecreatefrompng($dir . DS . self::FILENAME))) {
+				throw new Exception("could not read the cutout");
+			}
+			// the person may have uploaded another picture while the model was working
+			$current = Users_User::select()->where(array('id' => $user->id))->caching(false)->fetchDbRow();
+			if (!$current or $current->icon !== $user->icon) {
+				return false;
+			}
+			$time = time();
+			while (file_exists($new = dirname($dir) . DS . $time)) {
+				++$time;
+			}
+			if (!mkdir($new, fileperms($dir) & 0777)) {
+				throw new Exception("could not create $new");
+			}
+			$width = imagesx($image);
+			$height = imagesy($image);
+			foreach (Q_Image::getSizes('Users/icon') as $size => $name) {
+				$parts = explode('x', (string)$size);
+				$w = (int)$parts[0];
+				$h = isset($parts[1]) ? (int)$parts[1] : $w;
+				$w = $w ? $w : (int)round($width * $h / $height);
+				$h = $h ? $h : (int)round($height * $w / $width);
+				$resized = imagecreatetruecolor($w, $h);
+				imagealphablending($resized, false); // keep the background transparent
+				imagesavealpha($resized, true);
+				imagecopyresampled($resized, $image, 0, 0, 0, 0, $w, $h, $width, $height);
+				if (!imagepng($resized, $new . DS . $name)) {
+					throw new Exception("could not write $name");
+				}
+			}
+			if (!copy($dir . DS . self::FILENAME, $new . DS . self::FILENAME)
+			or !copy(AI_Face::largestIcon($dir), $new . DS . 'original.png')) {
+				throw new Exception("could not copy into $new");
+			}
+			$current->icon = substr($current->icon, 0, strrpos($current->icon, '/') + 1) . $time;
+			$current->save(); // Streams updates the avatars
+			$user->icon = $current->icon;
+			return true;
+		} catch (Exception $e) {
+			Q::log("AI_Cutout: {$user->id}: " . $e->getMessage(), 'warnings');
+			return false;
+		}
 	}
 
 	/**

@@ -91,7 +91,10 @@
 			"batch": 2,
 			"titles": {
 				"generate": true
-			}
+			},
+			"autoFaceIcon": false,
+			"cutoutExisting": false,
+			"cutoutAsIcon": false
 		},
 		"image": {
 			"default": "openai",
@@ -101,7 +104,8 @@
 				"google": {"background": "transparent"}
 			},
 			"autoFaceIcon": false, /* make cutout.png, with the background removed, when someone changes their icon */
-			"cutoutExisting": false /* also make them for existing icons, when upgrading to 0.2 */
+			"cutoutExisting": false, /* also make them for existing icons, when upgrading to 0.2 */
+			"cutoutAsIcon": false /* show the cutout as the person's icon; the previous folder is kept */
 		},
 		"face": { /* the face template of a person's profile picture, for the plugins that compare it on the person's own device. See AI_Face */
 			"enroll": false, /* computed when a picture is uploaded only if this is true; the template is kept in a stream only the person can read */
