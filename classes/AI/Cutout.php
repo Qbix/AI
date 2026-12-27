@@ -204,10 +204,10 @@ class AI_Cutout
 				return $counts;
 			}
 			foreach ($users as $user) {
-				if (Users::isCommunityId($user->id)) {
-					return;
-				}
 				$after = $user->id;
+				if (Users::isCommunityId($user->id)) {
+					continue;
+				}
 				$status = self::make($user);
 				++$counts[$status];
 				if ($status === 'made' or $status === 'failed') {
